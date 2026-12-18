@@ -14,8 +14,18 @@ object Config {
     /** Delai entre l'ecriture sur la secondaire et sur la principale. */
     const val INTER_WRITE_DELAY_MS = 250L
 
-    /** Temps laisse aux enceintes pour etablir la liaison stereo. */
+    /**
+     * Temps maximal laisse aux enceintes pour etablir la liaison stereo.
+     * L'enceinte signale quand la liaison tient : on n'attend tout ce temps
+     * que si elle ne le dit pas.
+     */
     const val LINK_SETTLE_MS = 4_000L
+
+    /** Delai avant de demander si la liaison stereo tient. */
+    const val LINK_MIN_MS = 1_200L
+
+    /** Repit une fois la liaison annoncee, avant de solliciter les enceintes. */
+    const val LINK_GRACE_MS = 400L
 
     /** Delai maximal pour ouvrir une connexion BLE a une enceinte. */
     const val CONNECT_TIMEOUT_MS = 15_000L

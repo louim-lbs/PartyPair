@@ -65,15 +65,15 @@
     <string name="settings_glyph">\u2699</string>
     <string name="section_devices">Devices</string>
     <string name="section_playback">Playback</string>
-    <string name="section_alarm">Alarm</string>
+    <string name="section_alarm">Wake-up</string>
     <string name="section_about">About</string>
     <string name="change_speakers">Change speakers</string>
     <string name="change_music_app">Change music app</string>
-    <string name="wake_volume">Wake volume: %1$d of 32</string>
-    <string name="wake_volume_hint">Applied every time the speakers are woken, so a loud night never turns into a loud morning.</string>
+    <string name="wake_volume">Switch-on volume: %1$d of 32</string>
+    <string name="wake_volume_hint">Applied every time the speakers switch on, so a loud night never turns into a loud morning.</string>
     <string name="playlist_url">Playlist link</string>
     <string name="playlist_hint">Paste a share link to open it directly. Leave empty to just open the app.</string>
-    <string name="alarm_permission_needed">Android needs permission to schedule exact alarms. Tap the switch again to grant it.</string>
+    <string name="alarm_permission_needed">Android needs permission to schedule exact alarms. Tap Wake-up again to grant it.</string>
     <string name="countdown_title">Speakers ready</string>
     <string name="countdown_body">Music starts in %1$d s.</string>
     <string name="countdown_now">Now</string>
@@ -161,4 +161,9 @@
     <string name="sleep_wake_title">Speakers are off</string>
     <string name="sleep_wake_body">Switch them on and start the %1$d minute timer?</string>
     <string name="sleep_wake_confirm">Switch on</string>
+    <string name="alarm_lead">Switch on %1$d min before the alarm</string>
+    <string name="alarm_status_none">No alarm set on this phone.</string>
+    <string name="alarm_status_outside">The next alarm (%1$s) is outside the %2$dh–%3$dh window: the speakers will stay off.</string>
+    <string name="alarm_status_armed">%1$d min before the %2$s alarm</string>
+    <string name="alarm_status_armed_now">At the %1$s alarm</string>
 </resources>

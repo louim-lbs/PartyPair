@@ -54,7 +54,7 @@ Everything else — the foreground service, the alarm receiver, the widget provi
 | `BLUETOOTH_CONNECT` | talk to the speakers |
 | `BLUETOOTH_SCAN` | find them during setup, flagged `neverForLocation` so no location data is involved |
 | `ACCESS_FINE_LOCATION` | Android 11 and below only, where BLE scanning required it |
-| `INTERNET` | the update check, nothing else |
+| `INTERNET` | the update check, nothing else — absent from the F-Droid build |
 | `POST_NOTIFICATIONS` | timer countdown, failure alerts |
 | `SCHEDULE_EXACT_ALARM` | wake before your alarm |
 | `RECEIVE_BOOT_COMPLETED` | reschedule that alarm after a restart |
@@ -78,7 +78,7 @@ No camera, no microphone, no contacts, no storage.
 - Android installs nothing without your explicit confirmation.
 - **Android refuses to replace an app with one signed by a different key.** Even a substituted APK could not overwrite Party Pair — it would be rejected outright.
 
-The F-Droid build drops this feature and the permission with it: `assembleFdroidRelease` produces an APK that cannot install anything.
+The F-Droid build drops this feature, and both `REQUEST_INSTALL_PACKAGES` and `INTERNET` with it: `assembleFdroidRelease` produces an APK that cannot install anything and never goes online.
 
 **What remains:** you are trusting the GitHub repository. If it were compromised, a malicious release could be offered to you. The signature check above limits the damage, but it is worth knowing.
 

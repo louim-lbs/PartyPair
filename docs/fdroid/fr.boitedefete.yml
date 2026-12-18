@@ -1,0 +1,25 @@
+Categories:
+  - Multimedia
+  - Connectivity
+License: MIT
+SourceCode: https://github.com/louim-lbs/PartyPair
+IssueTracker: https://github.com/louim-lbs/PartyPair/issues
+Changelog: https://github.com/louim-lbs/PartyPair/releases
+
+AutoName: Party Pair
+
+RepoType: git
+Repo: https://github.com/louim-lbs/PartyPair.git
+
+Builds:
+  - versionName: 1.2.0
+    versionCode: 38
+    commit: v1.2.0
+    subdir: app
+    gradle:
+      - fdroid
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.2.0
+CurrentVersionCode: 38

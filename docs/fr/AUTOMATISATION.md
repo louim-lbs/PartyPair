@@ -68,7 +68,11 @@ adb shell am start -n fr.boitedefete/.TriggerActivity \
 
 ## Réveil
 
-Dans les réglages, l'option *Réveiller les enceintes avec mon alarme* utilise la **prochaine alarme programmée sur le téléphone**, quelle que soit l'application qui l'a posée. Les enceintes s'allument un peu avant, la musique se lance, et l'application se reprogramme pour la fois suivante.
+La commande **Réveil** de l'écran principal utilise la **prochaine alarme programmée sur le téléphone**, quelle que soit l'application qui l'a posée. Les enceintes s'allument quelques minutes avant (une par défaut, réglable dans les réglages), la musique se lance, et l'application se reprogramme pour la fois suivante.
+
+Une fois activée, la commande affiche l'heure d'allumage des enceintes. Quand rien ne va se passer, une ligne en dessous dit pourquoi : aucune alarme, prochaine alarme hors de la plage, ou autorisation d'alarme exacte manquante.
+
+Android n'expose que la *prochaine* alarme. Si elle tombe hors de la plage, une alarme matinale plus lointaine n'est prise en compte qu'une fois celle-ci passée.
 
 Android ne dit pas quelle alarme vient du mode sommeil : rien dans l'information fournie n'indique son origine. Une **plage horaire** réglable (4h–11h par défaut) écarte donc les minuteries de cuisine et les rappels de la journée.
 
@@ -90,7 +94,7 @@ Rien n'oblige une application musicale à honorer ces demandes. Le résultat dé
 
 ## Volume, graves, équilibre
 
-Le volume appliqué à chaque réveil se règle sur l'échelle 0–32 de l'enceinte, ce qui évite qu'une soirée à plein volume ne devienne un réveil brutal.
+Le volume appliqué à chaque allumage se règle sur l'échelle 0–32 de l'enceinte, ce qui évite qu'une soirée à plein volume ne devienne un réveil brutal.
 
 L'**équilibre** baisse l'enceinte la plus proche plutôt que de monter l'autre, pour ne jamais dépasser le niveau demandé.
 

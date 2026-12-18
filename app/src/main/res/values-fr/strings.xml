@@ -64,11 +64,11 @@
     <string name="section_about">À propos</string>
     <string name="change_speakers">Changer d\'enceintes</string>
     <string name="change_music_app">Changer d\'application musicale</string>
-    <string name="wake_volume">Volume au réveil : %1$d sur 32</string>
-    <string name="wake_volume_hint">Appliqué à chaque réveil des enceintes, pour qu\'une soirée forte ne devienne pas un matin brutal.</string>
+    <string name="wake_volume">Volume à l\'allumage : %1$d sur 32</string>
+    <string name="wake_volume_hint">Appliqué à chaque allumage des enceintes, pour qu\'une soirée forte ne devienne pas un matin brutal.</string>
     <string name="playlist_url">Lien de la playlist</string>
     <string name="playlist_hint">Collez un lien de partage pour l\'ouvrir directement. Laissez vide pour ouvrir simplement l\'application.</string>
-    <string name="alarm_permission_needed">Android demande une autorisation pour les alarmes exactes. Réappuyez sur l\'interrupteur pour l\'accorder.</string>
+    <string name="alarm_permission_needed">Android demande une autorisation pour les alarmes exactes. Touchez de nouveau Réveil pour l\'accorder.</string>
     <string name="countdown_title">Enceintes prêtes</string>
     <string name="countdown_body">La musique démarre dans %1$d s.</string>
     <string name="countdown_now">Maintenant</string>
@@ -156,4 +156,9 @@
     <string name="sleep_wake_title">Enceintes éteintes</string>
     <string name="sleep_wake_body">Les allumer et lancer la minuterie de %1$d minutes ?</string>
     <string name="sleep_wake_confirm">Allumer</string>
+    <string name="alarm_lead">Allumage %1$d min avant l\'alarme</string>
+    <string name="alarm_status_none">Aucune alarme programmée sur le téléphone.</string>
+    <string name="alarm_status_outside">La prochaine alarme (%1$s) tombe hors de la plage %2$d h – %3$d h : les enceintes resteront éteintes.</string>
+    <string name="alarm_status_armed">%1$d min avant l\'alarme de %2$s</string>
+    <string name="alarm_status_armed_now">À l\'heure de l\'alarme de %1$s</string>
 </resources>

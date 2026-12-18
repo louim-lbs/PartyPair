@@ -134,11 +134,12 @@ class SpeakerLink private constructor(
             ?.firstOrNull()
 
     /** Vrai si la paire stereo est deja etablie. */
-    suspend fun isStereoLinked(): Boolean =
+    suspend fun isStereoLinked(timeoutMs: Long = 4_000L): Boolean =
         queryField(
             JblProtocol.REQ_DEVICE_INFO,
             JblProtocol.RESP_DEV_INFO,
-            JblProtocol.TAG_PARTY_CONNECT
+            JblProtocol.TAG_PARTY_CONNECT,
+            timeoutMs
         )?.firstOrNull() == JblProtocol.PARTY_CONNECTED
 
     fun close() {
@@ -148,7 +149,12 @@ class SpeakerLink private constructor(
 
     companion object {
 
-        internal const val PROBE_INTERVAL_MS = 1_200L
+        /**
+         * Intervalle entre deux sollicitations sans reponse. Une enceinte qui
+         * sort de veille repond des qu'elle le peut : relancer souvent fait
+         * gagner jusqu'a une seconde a chaque attente.
+         */
+        internal const val PROBE_INTERVAL_MS = 700L
 
         /**
          * Ouvre une connexion et attend la decouverte des services.

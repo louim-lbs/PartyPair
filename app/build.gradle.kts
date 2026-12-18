@@ -8,9 +8,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Date du commit quand elle est fournie (F-Droid renseigne SOURCE_DATE_EPOCH) :
+// deux compilations des memes sources donnent alors le meme APK, ce que
+// F-Droid verifie pour les compilations reproductibles.
 val buildDate: String = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'").apply {
     timeZone = TimeZone.getTimeZone("UTC")
-}.format(Date())
+}.format(
+    System.getenv("SOURCE_DATE_EPOCH")?.toLongOrNull()?.let { Date(it * 1000) } ?: Date()
+)
 
 android {
     namespace = "fr.boitedefete"
@@ -22,8 +27,8 @@ android {
         targetSdk = 35
         // Compteur interne, strictement croissant : Android refuse d'installer
         // une version dont le code est inferieur a celle deja presente.
-        versionCode = 37
-        versionName = "1.1.9"
+        versionCode = 38
+        versionName = "1.2.0"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
     }
@@ -85,6 +90,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Le plugin Android glisse dans l'APK un bloc de dependances chiffre pour
+    // Google, illisible par quiconque d'autre : F-Droid le refuse.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 }
 

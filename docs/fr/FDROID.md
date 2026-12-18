@@ -2,9 +2,10 @@
 
 F-Droid n'héberge pas votre APK : il **recompile l'application depuis les sources** et la signe avec sa propre clé. C'est ce qui fait sa valeur — personne n'a à vous faire confiance — et c'est aussi ce qui impose quelques ajustements.
 
-> **Le code est déjà prêt.** Les variantes de compilation, le manifeste F-Droid
-> et les métadonnées sont en place dans le dépôt. Ne restent que les captures
-> d'écran, le test de compilation et la soumission.
+> **Tout est prêt dans le dépôt.** Variantes de compilation, manifeste F-Droid,
+> textes, icône, captures et fichier de métadonnées à soumettre
+> ([`docs/fdroid/fr.boitedefete.yml`](../fdroid/fr.boitedefete.yml)).
+> Restent le tag de version, le test de compilation et la soumission.
 
 ---
 
@@ -13,7 +14,7 @@ F-Droid n'héberge pas votre APK : il **recompile l'application depuis les sourc
 | Étape | Où | État |
 |---|---|---|
 | 1. Préparer le projet | votre dépôt | **fait** |
-| 2. Écrire les métadonnées | votre dépôt | **fait**, sauf les images |
+| 2. Écrire les métadonnées | votre dépôt | **fait** |
 | 3. Publier une version taguée | votre dépôt | 10 min |
 | 4. Tester la compilation comme F-Droid | votre machine | 1 h |
 | 5. Soumettre | GitLab | 30 min |
@@ -92,9 +93,24 @@ Dans la variante F-Droid, `REQUEST_INSTALL_PACKAGES` n'a plus d'objet. Créez `a
 </manifest>
 ```
 
-Une permission en moins sur la fiche, et une question de moins en revue.
+La permission `INTERNET` est retirée de la même façon : elle ne servait qu'à interroger GitHub. La version F-Droid ne sort donc jamais du téléphone, ce que la fiche affichera.
 
-### 1.4 Vérifier l'absence de dépendances propriétaires
+### 1.4 Retirer le bloc de dépendances chiffré
+
+Le plugin Android glisse dans l'APK un bloc de dépendances chiffré pour Google, que personne d'autre ne peut lire. F-Droid le signale systématiquement. Dans `app/build.gradle.kts` :
+
+```kotlin
+dependenciesInfo {
+    includeInApk = false
+    includeInBundle = false
+}
+```
+
+### 1.5 Une date de compilation stable
+
+La date affichée dans *À propos* venait de l'horloge de la machine : deux compilations des mêmes sources donnaient deux APK différents. Elle reprend désormais `SOURCE_DATE_EPOCH` quand cette variable existe, ce que fait F-Droid avec la date du commit.
+
+### 1.6 Vérifier l'absence de dépendances propriétaires
 
 ```bash
 ./gradlew :app:dependencies --configuration fdroidReleaseRuntimeClasspath | grep -iE "google|firebase|gms|crashlytics"
@@ -106,7 +122,7 @@ Le projet n'utilise que AndroidX et Compose, tous libres. Rien ne devrait remont
 
 ## Étape 2 — Écrire les métadonnées ✅
 
-*Les textes sont écrits. Il manque les images, que vous seul pouvez fournir.*
+*Textes, icône et captures sont en place. Les captures sont découpées dans `docs/screenshot.png` : à refaire quand l'interface change.*
 
 F-Droid lit la description et les captures **depuis votre dépôt**, selon une arborescence stricte :
 
@@ -122,7 +138,7 @@ fastlane/metadata/android/
 │   │       ├── 1.png
 │   │       └── 2.png
 │   └── changelogs/
-│       └── 27.txt
+│       └── 38.txt
 └── fr-FR/
     └── (même structure)
 ```
@@ -131,24 +147,13 @@ Trois règles à respecter :
 
 - `short_description.txt` — **80 caractères maximum**, sur une seule ligne
 - `full_description.txt` — texte simple, ni Markdown ni HTML
-- `changelogs/27.txt` — le nom du fichier est le **`versionCode`**, pas le `versionName`
+- `changelogs/38.txt` — le nom du fichier est le **`versionCode`**, pas le `versionName`
 
 Exemple de `en-US/short_description.txt` :
 
 ```
 Wake two JBL PartyBox speakers and link them in stereo, with one tap.
 ```
-
-**Ce qu'il reste à déposer :**
-
-```
-fastlane/metadata/android/en-US/images/icon.png                512 × 512
-fastlane/metadata/android/en-US/images/phoneScreenshots/1.png
-fastlane/metadata/android/fr-FR/images/icon.png
-fastlane/metadata/android/fr-FR/images/phoneScreenshots/1.png
-```
-
-Sans au moins une capture, la fiche paraîtra vide sur F-Droid. La même image peut servir pour les deux langues.
 
 ---
 
@@ -157,12 +162,13 @@ Sans au moins une capture, la fiche paraîtra vide sur F-Droid. La même image p
 Chaque version F-Droid correspond à un tag Git.
 
 ```bash
-git add .
-git commit -m "Prepare F-Droid release"
-git push
-git tag v1.0.5
-git push origin v1.0.5
+git checkout main
+git pull
+git tag v1.2.0
+git push origin v1.2.0
 ```
+
+Le workflow GitHub publie au passage l'APK de la version sur la page des releases.
 
 Le tag doit porter exactement le `versionName`, et le commit taggé doit contenir le `versionCode` correspondant. F-Droid vérifie cette correspondance.
 
@@ -178,34 +184,13 @@ git clone https://gitlab.com/fdroid/fdroiddata.git
 cd fdroiddata
 ```
 
-Créez `metadata/fr.boitedefete.yml` :
+Copiez-y le fichier préparé dans ce dépôt :
 
-```yaml
-Categories:
-  - Multimedia
-License: MIT
-AuthorName: louim-lbs
-SourceCode: https://github.com/louim-lbs/PartyPair
-IssueTracker: https://github.com/louim-lbs/PartyPair/issues
-
-AutoName: Party Pair
-
-RepoType: git
-Repo: https://github.com/louim-lbs/PartyPair.git
-
-Builds:
-  - versionName: 1.0.5
-    versionCode: 27
-    commit: v1.0.5
-    subdir: app
-    gradle:
-      - fdroid
-
-AutoUpdateMode: Version
-UpdateCheckMode: Tags
-CurrentVersion: 1.0.5
-CurrentVersionCode: 27
+```bash
+cp /chemin/vers/PartyPair/docs/fdroid/fr.boitedefete.yml metadata/
 ```
+
+Il décrit la version 1.2.0 (`versionCode` 38), compilée depuis le tag `v1.2.0` avec la variante `fdroid`. À chaque nouvelle version, F-Droid le complète tout seul à partir des tags.
 
 Puis lancez la compilation :
 
@@ -259,6 +244,17 @@ Le **service d'écoute de notifications** est déclaré, ce qui inquiète toujou
 Les **composants exportés sans permission** peuvent aussi être soulevés. La réponse est dans [SECURITY.md](../SECURITY.md) : exiger une permission personnalisée rendrait impossible le pilotage par Home Assistant ou les routines Samsung.
 
 Répondez posément, corrigez ce qui est demandé. Les mainteneurs sont bénévoles et débordés : une réponse claire fait gagner des semaines.
+
+---
+
+Si l'analyse automatique signale `debug.keystore` à la racine, ajoutez au fichier de métadonnées, sous la version concernée :
+
+```yaml
+    scandelete:
+      - debug.keystore
+```
+
+La variante `release` ne s'en sert pas : la supprimer avant compilation ne change rien.
 
 ---
 

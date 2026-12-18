@@ -185,6 +185,9 @@ class Settings(context: Context) {
         add("equilibre=$balance")
         add("graves=$bassBoost")
         add("accent=$accent")
+        add("reveil=${if (alarmEnabled) 1 else 0}")
+        add("reveil_avance=$alarmLeadMinutes")
+        add("reveil_plage=$alarmFromHour-$alarmToHour")
     }.joinToString("\n")
 
     /**
@@ -208,6 +211,11 @@ class Settings(context: Context) {
                 "equilibre" -> value.trim().toIntOrNull()?.let { balance = it }
                 "graves" -> value.trim().toIntOrNull()?.let { bassBoost = it }
                 "accent" -> accent = value.trim()
+                "reveil" -> alarmEnabled = value.trim() == "1"
+                "reveil_avance" -> value.trim().toIntOrNull()?.let { alarmLeadMinutes = it }
+                "reveil_plage" -> value.split("-").mapNotNull { it.trim().toIntOrNull() }
+                    .takeIf { it.size == 2 }
+                    ?.let { (from, to) -> alarmFromHour = from; alarmToHour = to }
             }
         }
         return recognized
