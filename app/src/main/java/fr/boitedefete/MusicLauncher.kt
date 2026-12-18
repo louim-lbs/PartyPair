@@ -76,6 +76,22 @@ object MusicLauncher {
     }
 
     /**
+     * Attend que la musique demarre, au plus [timeoutMs].
+     *
+     * Les delais sont ceux des lecteurs les plus lents ; la plupart demarrent
+     * bien avant. Verifier souvent rend la main des que le son sort, au lieu
+     * d'attendre a chaque fois le pire cas.
+     */
+    private suspend fun awaitPlaying(context: Context, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (isPlaying(context)) return true
+            delay(250)
+        }
+        return isPlaying(context)
+    }
+
+    /**
      * Demande la lecture au bon lecteur.
      *
      * S'adresser directement a sa session est la seule facon fiable : la touche
@@ -126,10 +142,7 @@ object MusicLauncher {
 
         // S'adresser a la session du lecteur fonctionne meme en arriere-plan,
         // et vise juste : c'est la premiere chose a tenter.
-        if (playDirectly(context, packageName)) {
-            delay(1_500)
-            if (isPlaying(context)) return
-        }
+        if (playDirectly(context, packageName) && awaitPlaying(context, 1_500)) return
 
         if (!foreground) {
             // Sans fenetre visible, aucune application ne peut etre ouverte.
@@ -142,19 +155,16 @@ object MusicLauncher {
         val playlistName = if (usePlaylist) settings.playlistName else ""
         val playlistUrl = if (usePlaylist) settings.musicUrl else ""
 
-        if (playFromSearch(context, packageName, playlistName)) {
-            delay(5_000)
-            if (isPlaying(context)) return
-        }
+        if (playFromSearch(context, packageName, playlistName) &&
+            awaitPlaying(context, 5_000)
+        ) return
 
         if (playlistUrl.isNotBlank() && openUrl(context, packageName, playlistUrl)) {
-            delay(4_000)
-            if (isPlaying(context)) return
+            if (awaitPlaying(context, 4_000)) return
             // La playlist est affichee mais silencieuse : la touche « lecture »
             // demarre ce qui est a l'ecran dans la plupart des lecteurs.
             play(context)
-            delay(2_500)
-            if (isPlaying(context)) return
+            if (awaitPlaying(context, 2_500)) return
         }
 
         if (!launch(context, packageName)) return

@@ -7,12 +7,17 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.media.AudioManager
 import androidx.annotation.StringRes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Etapes de la sequence. Le libelle suit la langue du telephone. */
 enum class Step(@StringRes val label: Int) {
@@ -41,7 +46,11 @@ class PartyController(private val context: Context) {
 
     private val settings = Settings(context)
 
-    suspend fun run(onStep: (Step) -> Unit, opened: SpeakerLink? = null) {
+    suspend fun run(
+        onStep: (Step) -> Unit,
+        opened: SpeakerLink? = null,
+        secondaryWake: PendingLink? = null
+    ) = coroutineScope {
         // Deux clients GATT vers la meme enceinte ne serviraient a rien.
         WarmLink.release()
         warning = null
@@ -53,46 +62,68 @@ class PartyController(private val context: Context) {
             ?: throw SpeakerException(context.getString(R.string.error_not_configured))
         val adapter = adapter()
 
-        // L'enceinte principale d'abord : c'est elle qu'on interroge pour
-        // connaitre l'etat de la paire, elle est donc reveillee la premiere.
+        // Les deux enceintes se reveillent en meme temps : chacune met plusieurs
+        // secondes a sortir de veille, et les attendre l'une apres l'autre
+        // doublait le temps de la sequence.
+        val pendingSecondary = secondaryWake ?: wakeLater(this, adapter, secondaryDevice)
+        var announcedAt = 0L
+        val announce: (Step) -> Unit = { step ->
+            announcedAt = System.currentTimeMillis()
+            onStep(step)
+        }
+
+        // L'enceinte principale est celle qu'on interroge pour connaitre l'etat
+        // de la paire : c'est son reveil qu'on annonce en premier.
         // Quand la connexion existe deja, on la reprend au lieu d'en ouvrir une
         // seconde — et on evite d'annoncer un reveil qui a deja eu lieu.
         // L'annonce precede la connexion : c'est elle qui prend du temps, et
         // c'est pendant ce temps que le message doit etre lisible. Quand la
         // liaison est heritee, l'appelant a deja annonce l'etape.
-        val primary = if (opened != null) {
-            opened
-        } else {
-            val link = connect(adapter, primaryDevice)
-            // L'annonce precede le sondage, qui est le reveil proprement dit.
-            subject = Elision.subject(primaryDevice.name)
-            onStep(Step.WAKING_PRIMARY)
-            link.also { it.awaitReady(Config.READY_TIMEOUT_MS) }
+        val primary = try {
+            if (opened != null) {
+                opened
+            } else {
+                val link = connect(adapter, primaryDevice)
+                // L'annonce precede le sondage, qui est le reveil proprement dit.
+                subject = Elision.subject(primaryDevice.name)
+                announce(Step.WAKING_PRIMARY)
+                link.also { it.awaitReady(Config.READY_TIMEOUT_MS) }
+            }
+        } catch (e: Exception) {
+            pendingSecondary.discard()
+            throw e
         }
 
         try {
+            // L'adresse du telephone ne sert qu'a la connexion audio :
+            // si elle est absente ou mal formee, la paire stereo doit
+            // s'etablir quand meme. L'invitation part des que la principale
+            // repond : la connexion audio, la plus longue, avance pendant
+            // qu'on attend la secondaire.
+            val phoneMac = settings.phoneMac.takeIf { MacFormat.isComplete(it) }.orEmpty()
+            if (phoneMac.isNotBlank()) {
+                runCatching { primary.write(JblProtocol.connectTo(phoneMac)) }
+                // Une ecriture trop rapprochee de la suivante peut etre ignoree.
+                delay(300)
+            }
 
             // La secondaire peut etre debranchee ou hors de portee. Dans ce cas
             // on continue avec la principale : de la musique sur une enceinte
             // vaut mieux que le silence sur deux.
-            // Laisser le message precedent se lire : la principale est parfois
-            // deja prete, et l'etape passerait sinon en un eclair.
-            delay(Config.STEP_VISIBLE_MS)
-            subject = Elision.subject(secondaryDevice.name)
-            onStep(Step.WAKING_SECONDARY)
-            val secondary = runCatching { connect(adapter, secondaryDevice) }.getOrNull()
-            secondary?.awaitReady(Config.READY_TIMEOUT_MS)
+            // Son reveil a commence en meme temps que celui de la principale :
+            // on ne l'annonce que s'il reste a attendre, et sans couper la
+            // lecture du message precedent.
+            if (!pendingSecondary.isDone) {
+                val shown = System.currentTimeMillis() - announcedAt
+                if (announcedAt > 0 && shown < Config.STEP_VISIBLE_MS) {
+                    delay(Config.STEP_VISIBLE_MS - shown)
+                }
+                subject = Elision.subject(secondaryDevice.name)
+                announce(Step.WAKING_SECONDARY)
+            }
+            val secondary = pendingSecondary.await()
 
             try {
-                // L'adresse du telephone ne sert qu'a la connexion audio :
-                // si elle est absente ou mal formee, la paire stereo doit
-                // s'etablir quand meme.
-                val phoneMac = settings.phoneMac.takeIf { MacFormat.isComplete(it) }.orEmpty()
-                if (phoneMac.isNotBlank()) {
-                    runCatching { primary.write(JblProtocol.connectTo(phoneMac)) }
-                    delay(300)
-                }
-
                 // Une enceinte qui n'a jamais eu de partenaire ne peut pas etre
                 // appairee par ce protocole : l'association initiale se fait
                 // dans l'application JBL. Autant le dire clairement.
@@ -108,7 +139,7 @@ class PartyController(private val context: Context) {
                     secondary.write(JblProtocol.TWS_LINK)
                     delay(Config.INTER_WRITE_DELAY_MS)
                     primary.write(JblProtocol.TWS_LINK)
-                    delay(Config.LINK_SETTLE_MS)
+                    awaitStereoLink(primary)
                 }
 
                 if (secondary != null) {
@@ -118,6 +149,11 @@ class PartyController(private val context: Context) {
                         rememberChannels(primary, secondary)
                     }
                 }
+
+                // Les graves ne sont pas ecrases par l'etablissement de la
+                // liaison audio, contrairement au volume : autant les regler
+                // pendant qu'on l'attend.
+                applyBassBoost(primary)
 
                 var audioConnected = true
                 if (phoneMac.isNotBlank()) {
@@ -132,7 +168,6 @@ class PartyController(private val context: Context) {
                 // effacerait un reglage envoye plus tot. C'est ce qui laissait
                 // l'enceinte muette apres une mise en veille.
                 applyVolume(primary)
-                applyBassBoost(primary)
 
                 warning = when {
                     secondary == null -> context.getString(
@@ -148,12 +183,48 @@ class PartyController(private val context: Context) {
                 subject = null
                 onStep(Step.READY)
             } finally {
-                secondary?.close()
+                pendingSecondary.discard()
             }
         } finally {
+            pendingSecondary.discard()
             if (opened == null) primary.close()
         }
     }
+
+    /**
+     * Attend que la paire stereo soit etablie.
+     *
+     * L'enceinte passe de « en cours » a « connectee » quand la liaison tient :
+     * l'interroger rend la main des que c'est fait, au lieu d'attendre a chaque
+     * fois le delai le plus long observe.
+     */
+    private suspend fun awaitStereoLink(primary: SpeakerLink) {
+        delay(Config.LINK_MIN_MS)
+        val deadline = System.currentTimeMillis() + Config.LINK_SETTLE_MS - Config.LINK_MIN_MS
+        while (true) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) return
+            if (primary.isStereoLinked(left)) {
+                // Laisser aux enceintes un instant pour se caler l'une sur l'autre.
+                delay(Config.LINK_GRACE_MS)
+                return
+            }
+            delay(300)
+        }
+    }
+
+    /**
+     * Commence le reveil d'une enceinte sans l'attendre.
+     *
+     * Une enceinte injoignable donne null plutot qu'une erreur : la sequence
+     * continue alors sur la seule principale.
+     */
+    private fun wakeLater(scope: CoroutineScope, adapter: BluetoothAdapter, device: Speaker) =
+        PendingLink(
+            scope,
+            open = { connect(adapter, device) },
+            prepare = { it.awaitReady(Config.READY_TIMEOUT_MS) }
+        )
 
     /**
      * Message a afficher a cote de l'etat, quand la sequence a abouti mais
@@ -176,7 +247,7 @@ class PartyController(private val context: Context) {
      * rompue entre-temps, par l'application JBL ou parce qu'une enceinte a ete
      * debranchee. Se fier a cette memoire ferait eteindre au lieu d'apparier.
      */
-    suspend fun toggle(onStep: (Step) -> Unit) {
+    suspend fun toggle(onStep: (Step) -> Unit) = coroutineScope {
         // Deux clients GATT vers la meme enceinte ne serviraient a rien.
         WarmLink.release()
         val primaryDevice = settings.primary
@@ -189,9 +260,34 @@ class PartyController(private val context: Context) {
         subject = null
         onStep(Step.CONNECTING)
 
+        // Une principale absente du telephone en audio est presque toujours
+        // eteinte : on parie sur un allumage et on reveille la secondaire sans
+        // attendre la reponse de la principale. Si le pari est perdu, la
+        // liaison ouverte sert a l'eteindre.
+        val secondaryDevice = settings.secondary
+        val early = if (secondaryDevice != null && !isAlreadyOn()) {
+            wakeLater(this, adapter, secondaryDevice)
+        } else {
+            null
+        }
+
+        try {
+            toggleWith(this, adapter, primaryDevice, early, onStep)
+        } finally {
+            early?.discard()
+        }
+    }
+
+    private suspend fun toggleWith(
+        scope: CoroutineScope,
+        adapter: BluetoothAdapter,
+        primaryDevice: Speaker,
+        early: PendingLink?,
+        onStep: (Step) -> Unit
+    ) {
         val link = runCatching { connect(adapter, primaryDevice) }.getOrNull()
         if (link == null) {
-            run(onStep)
+            run(onStep, secondaryWake = early)
             return
         }
 
@@ -209,12 +305,31 @@ class PartyController(private val context: Context) {
         try {
             // La connexion est deja ouverte : la reprendre fait gagner les
             // quelques secondes d'un second etablissement de liaison.
-            if (linked) fadeAndStop(link, onStep) else run(onStep, opened = link)
+            if (linked) {
+                // La liaison vers la secondaire s'ouvre pendant le fondu.
+                val secondary = early ?: openLater(scope, adapter)
+                try {
+                    fadeAndStop(link, onStep)
+                    link.close()
+                    stopSecondary(secondary)
+                } finally {
+                    secondary?.discard()
+                }
+            } else {
+                run(onStep, opened = link, secondaryWake = early)
+            }
         } finally {
             link.close()
         }
+    }
 
-        if (linked) stopSecondary()
+    /**
+     * Ouvre la liaison vers la secondaire en tache de fond, sans attendre
+     * qu'elle reponde : elle est deja allumee, il ne s'agit que de l'eteindre.
+     */
+    private fun openLater(scope: CoroutineScope, adapter: BluetoothAdapter): PendingLink? {
+        val device = settings.secondary ?: return null
+        return PendingLink(scope, open = { connect(adapter, device) }, prepare = {})
     }
 
     /**
@@ -238,15 +353,23 @@ class PartyController(private val context: Context) {
             return
         }
 
-        runCatching {
-            val primary = connect(adapter(), primaryDevice)
+        coroutineScope {
+            val adapter = adapter()
+            val secondary = openLater(this, adapter)
             try {
-                fadeAndStop(primary, onStep)
+                runCatching {
+                    val primary = connect(adapter, primaryDevice)
+                    try {
+                        fadeAndStop(primary, onStep)
+                    } finally {
+                        primary.close()
+                    }
+                }
+                stopSecondary(secondary)
             } finally {
-                primary.close()
+                secondary?.discard()
             }
         }
-        stopSecondary()
     }
 
     /**
@@ -270,11 +393,11 @@ class PartyController(private val context: Context) {
      * peut encore le relayer produirait exactement le sursaut que le fondu
      * cherchait a eviter.
      */
-    private suspend fun stopSecondary() {
+    private suspend fun stopSecondary(opened: PendingLink? = null) {
         val secondaryDevice = settings.secondary
         if (secondaryDevice != null) {
             runCatching {
-                val secondary = connect(adapter(), secondaryDevice)
+                val secondary = opened?.await() ?: connect(adapter(), secondaryDevice)
                 try {
                     secondary.write(JblProtocol.POWER_OFF)
                     delay(Config.INTER_WRITE_DELAY_MS)
@@ -573,6 +696,8 @@ class PartyController(private val context: Context) {
     suspend fun awaitBluetooth() {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             ?: return
+        // Deja en service : rien a attendre.
+        if (manager.adapter?.isEnabled == true) return
         val deadline = System.currentTimeMillis() + Config.BLUETOOTH_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
             if (manager.adapter?.isEnabled == true) {
@@ -633,22 +758,64 @@ class PartyController(private val context: Context) {
         mac: String,
         retry: () -> Unit
     ): Boolean {
-        val deadline = System.currentTimeMillis() + Config.AUDIO_TIMEOUT_MS
-        val halfway = System.currentTimeMillis() + Config.AUDIO_TIMEOUT_MS / 2
-        var retried = false
-        while (System.currentTimeMillis() < deadline) {
-            if (isAudioConnected(adapter, mac)) return true
-            if (!retried && System.currentTimeMillis() > halfway) {
-                retried = true
-                retry()
+        // Un seul proxy pour toute l'attente : en ouvrir un a chaque controle
+        // coutait autant que le controle lui-meme, et imposait d'espacer les
+        // verifications d'une seconde.
+        val proxy = a2dpProxy(adapter)
+        val connected: suspend () -> Boolean = {
+            if (proxy != null) {
+                runCatching {
+                    proxy.connectedDevices.any { it.address.equals(mac, true) }
+                }.getOrDefault(false)
+            } else {
+                isAudioConnected(adapter, mac)
             }
-            delay(1_000)
         }
-        // Dernier controle : la liaison s'etablit parfois juste apres l'echeance,
-        // et annoncer un echec alors que le son sort serait deroutant.
-        delay(2_000)
-        return isAudioConnected(adapter, mac)
+        try {
+            val deadline = System.currentTimeMillis() + Config.AUDIO_TIMEOUT_MS
+            val halfway = System.currentTimeMillis() + Config.AUDIO_TIMEOUT_MS / 2
+            var retried = false
+            while (System.currentTimeMillis() < deadline) {
+                if (connected()) return true
+                if (!retried && System.currentTimeMillis() > halfway) {
+                    retried = true
+                    retry()
+                }
+                delay(if (proxy != null) 250 else 1_000)
+            }
+            // Dernier controle : la liaison s'etablit parfois juste apres l'echeance,
+            // et annoncer un echec alors que le son sort serait deroutant.
+            delay(2_000)
+            return connected()
+        } finally {
+            proxy?.let { runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, it) } }
+        }
     }
+
+    /** Proxy A2DP a garder le temps d'une attente, ou null s'il ne vient pas. */
+    private suspend fun a2dpProxy(adapter: BluetoothAdapter): BluetoothProfile? =
+        withTimeoutOrNull(Config.PROBE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { cont ->
+                val settled = AtomicBoolean(false)
+                val listener = object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                        if (settled.compareAndSet(false, true)) {
+                            cont.resume(proxy)
+                        } else {
+                            runCatching { adapter.closeProfileProxy(profile, proxy) }
+                        }
+                    }
+
+                    override fun onServiceDisconnected(profile: Int) {
+                        if (settled.compareAndSet(false, true)) cont.resume(null)
+                    }
+                }
+                val started = runCatching {
+                    adapter.getProfileProxy(context, listener, BluetoothProfile.A2DP)
+                }.getOrDefault(false)
+                if (!started && settled.compareAndSet(false, true)) cont.resume(null)
+            }
+        }
 
     private fun adapter(): BluetoothAdapter {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -658,5 +825,58 @@ class PartyController(private val context: Context) {
             throw SpeakerException(context.getString(R.string.error_bluetooth_off))
         }
         return adapter
+    }
+}
+
+/**
+ * Liaison en cours d'ouverture, en tache de fond.
+ *
+ * Celui qui la cree la referme avec [discard], qu'elle ait servi ou non, et
+ * meme si elle n'a pas fini de s'ouvrir. Une enceinte injoignable donne null
+ * plutot qu'une erreur : l'echec ne doit pas interrompre la tache parente.
+ */
+class PendingLink(
+    scope: CoroutineScope,
+    open: suspend () -> SpeakerLink,
+    prepare: suspend (SpeakerLink) -> Unit
+) {
+
+    private val opened = AtomicReference<SpeakerLink?>(null)
+    private val discarded = AtomicBoolean(false)
+
+    private val job = scope.async {
+        val link = try {
+            open()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return@async null
+        }
+        // Retenue avant toute attente : une annulation pendant la preparation
+        // doit pouvoir la refermer.
+        opened.set(link)
+        if (discarded.get()) opened.getAndSet(null)?.close()
+        try {
+            prepare(link)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Une enceinte lente a repondre reste utilisable.
+        }
+        link
+    }
+
+    val isDone: Boolean get() = job.isCompleted
+
+    /** La liaison, ou null si l'enceinte n'a pas repondu ou si elle a ete abandonnee. */
+    suspend fun await(): SpeakerLink? {
+        if (discarded.get()) return null
+        return job.await()
+    }
+
+    fun discard() {
+        discarded.set(true)
+        job.cancel()
+        opened.getAndSet(null)?.close()
     }
 }

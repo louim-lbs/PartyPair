@@ -68,7 +68,11 @@ adb shell am start -n fr.boitedefete/.TriggerActivity \
 
 ## Wake-up
 
-In the settings, *Wake the speakers with my alarm* uses the **next alarm set on the phone**, whichever app created it. The speakers come on shortly before, the music starts, and the app reschedules itself for next time.
+The **Wake-up** control on the main screen uses the **next alarm set on the phone**, whichever app created it. The speakers switch on a few minutes before (one by default, adjustable in the settings), the music starts, and the app reschedules itself for next time.
+
+Once it is on, the control shows the time the speakers will switch on. When nothing is going to happen, a line underneath says why: no alarm set, the next alarm falls outside the window, or the exact-alarm permission is missing.
+
+Android only exposes the *next* alarm. If it falls outside the window, a later morning alarm is only taken into account once that one has passed.
 
 Android does not say which alarm comes from bedtime mode — nothing in the information it gives away its origin. An adjustable **time window** (4–11 by default) therefore filters out kitchen timers and daytime reminders.
 
@@ -92,7 +96,7 @@ Nothing obliges a music app to honour these requests. The result depends on it.
 
 ## Volume, bass, balance
 
-The volume applied on each wake-up uses the speaker's own 0–32 scale, so a loud night never turns into a loud morning.
+The volume applied each time the speakers switch on uses the speaker's own 0–32 scale, so a loud night never turns into a loud morning.
 
 **Balance** lowers the nearer speaker rather than raising the other, so the level you asked for is never exceeded.
 

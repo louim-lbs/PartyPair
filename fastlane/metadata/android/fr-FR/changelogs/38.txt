@@ -1,0 +1,4 @@
+- Allumage plus rapide : les deux enceintes se réveillent en même temps, et chaque étape enchaîne dès qu'elles répondent.
+- Extinction plus rapide : la seconde enceinte est contactée pendant le fondu.
+- Le réveil indique l'heure d'allumage des enceintes, ou pourquoi elles ne s'allumeront pas.
+- Nouveau réglage : combien de minutes avant l'alarme les enceintes s'allument.

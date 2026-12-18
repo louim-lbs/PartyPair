@@ -1,0 +1,4 @@
+- Faster switch-on: both speakers wake at the same time, and each step moves on as soon as the speakers answer.
+- Faster switch-off: the second speaker is reached during the fade.
+- Wake-up shows when the speakers will switch on, or why they won't.
+- New setting: how many minutes before the alarm the speakers switch on.

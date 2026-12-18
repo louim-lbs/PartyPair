@@ -109,6 +109,10 @@ class MainActivity : ComponentActivity() {
         // que les enceintes ne sont pas deja en service.
         if (permissionGranted) {
             SleepTimer.restore(this)
+            // Au retour des reglages Android, l'autorisation d'alarme exacte
+            // vient peut-etre d'etre accordee : sans cela, le reveil restait
+            // inactif jusqu'au prochain changement d'alarme.
+            AlarmScheduler.reschedule(this)
             lifecycleScope.launch {
                 PartyService.refreshState(this@MainActivity)
                 // Preparer la liaison si les enceintes tournent : le premier
@@ -118,10 +122,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Sur les distributions gerees par un magasin, la verification
                 // n'a pas lieu d'etre : c'est lui qui met a jour.
-                if (BuildConfig.SELF_UPDATE) {
-                    // Absent de la variante F-Droid, qui gere ses propres mises a jour.
                 if (BuildConfig.SELF_UPDATE) UpdateChecker.checkQuietly(this@MainActivity)
-                }
             }
         }
     }
@@ -569,6 +570,15 @@ private fun PartyScreen(
     // Relu a chaque etape : au reveil, l'application adopte le reglage de l'enceinte.
     var bass by remember(state.step) { mutableStateOf(settings.bassBoost) }
     var alarmOn by remember { mutableStateOf(settings.alarmEnabled) }
+    // Ce que fera le reveil, relu regulierement : l'alarme du telephone peut
+    // changer pendant que l'ecran est ouvert.
+    var alarmPlan by remember { mutableStateOf(AlarmScheduler.plan(context)) }
+    LaunchedEffect(alarmOn) {
+        while (true) {
+            alarmPlan = AlarmScheduler.plan(context)
+            delay(30_000L)
+        }
+    }
     // Echeance partagee : annuler depuis la notification se voit ici sans delai.
     val sleepAt by SleepTimer.deadline.collectAsState()
     // Un compte a rebours doit descendre tout seul : sans ce battement, l'ecran
@@ -802,22 +812,32 @@ private fun PartyScreen(
                     ),
                     ControlEntry(
                         label = stringResource(R.string.section_alarm),
-                        value = stringResource(
-                            if (alarmOn) R.string.control_on else R.string.bass_off
-                        ),
+                        value = when {
+                            !alarmOn -> stringResource(R.string.bass_off)
+                            // L'heure d'allumage dit a elle seule que tout est pret.
+                            alarmPlan is AlarmScheduler.Plan.Armed -> formatTime(
+                                context, (alarmPlan as AlarmScheduler.Plan.Armed).wakeAt
+                            )
+                            else -> stringResource(R.string.control_on)
+                        },
                         active = alarmOn,
-                        onClick = { alarmOn = onToggleAlarm() }
+                        onClick = {
+                            alarmOn = onToggleAlarm()
+                            alarmPlan = AlarmScheduler.plan(context)
+                        }
                     )
                 )
             )
 
-            if (alarmOn && !AlarmScheduler.canScheduleExact(context)) {
-                Text(
-                    stringResource(R.string.alarm_permission_needed),
-                    style = Body.copy(fontSize = 12.sp),
-                    color = LocalAccent.current,
-                    textAlign = TextAlign.Center
-                )
+            if (alarmOn) {
+                alarmStatus(alarmPlan, settings)?.let { (text, warn) ->
+                    Text(
+                        text,
+                        style = Body.copy(fontSize = 12.sp),
+                        color = if (warn) LocalAccent.current else Party.Muted,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -844,6 +864,47 @@ private fun PartyScreen(
                 style = Body.copy(fontSize = 13.sp),
                 color = Party.Muted
             )
+        }
+    }
+}
+
+/** Heure au format du telephone, precedee du jour quand elle n'est pas dans les 20 h. */
+private fun formatTime(context: android.content.Context, at: Long, withDay: Boolean = false): String {
+    var flags = android.text.format.DateUtils.FORMAT_SHOW_TIME
+    if (withDay && at - System.currentTimeMillis() > 20 * 3_600_000L) {
+        flags = flags or android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or
+            android.text.format.DateUtils.FORMAT_ABBREV_WEEKDAY
+    }
+    return android.text.format.DateUtils.formatDateTime(context, at, flags)
+}
+
+/**
+ * Ligne qui accompagne le reveil : ce qui va se passer, ou pourquoi rien ne se
+ * passera. Le second element signale une situation a corriger.
+ */
+@Composable
+private fun alarmStatus(plan: AlarmScheduler.Plan, settings: Settings): Pair<String, Boolean>? {
+    val context = LocalContext.current
+    return when (plan) {
+        AlarmScheduler.Plan.Off -> null
+        AlarmScheduler.Plan.NeedsPermission ->
+            stringResource(R.string.alarm_permission_needed) to true
+        AlarmScheduler.Plan.NoAlarm ->
+            stringResource(R.string.alarm_status_none) to true
+        is AlarmScheduler.Plan.OutsideWindow -> stringResource(
+            R.string.alarm_status_outside,
+            formatTime(context, plan.alarmAt, withDay = true),
+            settings.alarmFromHour,
+            settings.alarmToHour
+        ) to true
+        is AlarmScheduler.Plan.Armed -> {
+            val alarm = formatTime(context, plan.alarmAt, withDay = true)
+            val lead = settings.alarmLeadMinutes
+            if (lead == 0) {
+                stringResource(R.string.alarm_status_armed_now, alarm)
+            } else {
+                stringResource(R.string.alarm_status_armed, lead, alarm)
+            } to false
         }
     }
 }

@@ -21,25 +21,59 @@ object AlarmScheduler {
 
     private const val REQUEST_CODE = 4201
 
-    fun reschedule(context: Context) {
+    /** Ce que le reveil fera, tel qu'on peut l'afficher. */
+    sealed interface Plan {
+        /** Option coupee, ou enceintes pas encore choisies. */
+        data object Off : Plan
+
+        /** Android refuse les alarmes exactes tant qu'on ne l'a pas autorise. */
+        data object NeedsPermission : Plan
+
+        /** Aucune alarme programmee sur le telephone. */
+        data object NoAlarm : Plan
+
+        /**
+         * La prochaine alarme tombe hors de la plage : elle ne declenche rien,
+         * et Android ne dit rien des suivantes tant qu'elle n'est pas passee.
+         */
+        data class OutsideWindow(val alarmAt: Long) : Plan
+
+        /** Allumage programme a [wakeAt], pour l'alarme de [alarmAt]. */
+        data class Armed(val wakeAt: Long, val alarmAt: Long) : Plan
+    }
+
+    /**
+     * Calcule le prochain allumage, sans rien programmer.
+     *
+     * L'ecran et la programmation partagent ce calcul : ce qui est affiche est
+     * exactement ce qui se produira.
+     */
+    fun plan(context: Context): Plan {
         val settings = Settings(context)
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return Plan.Off
+        if (!settings.alarmEnabled || !settings.isConfigured) return Plan.Off
+        if (!canScheduleExact(manager)) return Plan.NeedsPermission
 
-        cancel(context, manager)
-        if (!settings.alarmEnabled || !settings.isConfigured) return
-        if (!canScheduleExact(manager)) return
-
-        val nextAlarm = manager.nextAlarmClock ?: return
-        if (!inMorningWindow(nextAlarm.triggerTime, settings)) return
+        val alarmAt = manager.nextAlarmClock?.triggerTime ?: return Plan.NoAlarm
+        if (!inMorningWindow(alarmAt, settings)) return Plan.OutsideWindow(alarmAt)
 
         val lead = TimeUnit.MINUTES.toMillis(settings.alarmLeadMinutes.toLong())
-        val triggerAt = nextAlarm.triggerTime - lead
-        if (triggerAt <= System.currentTimeMillis()) return
+        return Plan.Armed(alarmAt - lead, alarmAt)
+    }
 
+    fun reschedule(context: Context) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        cancel(context, manager)
+
+        val plan = plan(context) as? Plan.Armed ?: return
+        // Heure deja passee : l'allumage de cette alarme a eu lieu, ou elle a
+        // ete posee trop tard. Reprogrammer maintenant rallumerait en boucle.
+        if (plan.wakeAt <= System.currentTimeMillis()) return
         runCatching {
             manager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                triggerAt,
+                plan.wakeAt,
                 pendingIntent(context)
             )
         }

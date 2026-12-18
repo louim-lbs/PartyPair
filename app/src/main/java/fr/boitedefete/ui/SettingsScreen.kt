@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fr.boitedefete.AlarmScheduler
 import fr.boitedefete.AppLanguage
 import fr.boitedefete.BuildConfig
 import fr.boitedefete.JblProtocol
@@ -86,6 +87,7 @@ fun SettingsScreen(
     var customPicker by remember { mutableStateOf(false) }
     var fromHour by remember { mutableFloatStateOf(settings.alarmFromHour.toFloat()) }
     var toHour by remember { mutableFloatStateOf(settings.alarmToHour.toFloat()) }
+    var leadMinutes by remember { mutableFloatStateOf(settings.alarmLeadMinutes.toFloat()) }
 
     Column(
         modifier = Modifier
@@ -192,6 +194,21 @@ fun SettingsScreen(
 
         Section(stringResource(R.string.section_alarm))
         Text(
+            stringResource(R.string.alarm_lead, leadMinutes.toInt()),
+            style = Body,
+            color = Party.Silkscreen
+        )
+        Slider(
+            value = leadMinutes,
+            onValueChange = { leadMinutes = it },
+            onValueChangeFinished = {
+                settings.alarmLeadMinutes = leadMinutes.toInt()
+                AlarmScheduler.reschedule(context)
+            },
+            valueRange = 0f..15f,
+            steps = 14
+        )
+        Text(
             stringResource(R.string.alarm_window, fromHour.toInt(), toHour.toInt()),
             style = Body,
             color = Party.Silkscreen
@@ -199,14 +216,20 @@ fun SettingsScreen(
         Slider(
             value = fromHour,
             onValueChange = { fromHour = it },
-            onValueChangeFinished = { settings.alarmFromHour = fromHour.toInt() },
+            onValueChangeFinished = {
+                settings.alarmFromHour = fromHour.toInt()
+                AlarmScheduler.reschedule(context)
+            },
             valueRange = 0f..23f,
             steps = 22
         )
         Slider(
             value = toHour,
             onValueChange = { toHour = it },
-            onValueChangeFinished = { settings.alarmToHour = toHour.toInt() },
+            onValueChangeFinished = {
+                settings.alarmToHour = toHour.toInt()
+                AlarmScheduler.reschedule(context)
+            },
             valueRange = 0f..23f,
             steps = 22
         )
